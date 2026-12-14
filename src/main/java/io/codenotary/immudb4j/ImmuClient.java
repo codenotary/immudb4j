@@ -1842,12 +1842,8 @@ public class ImmuClient {
             }
         }
 
-        final Tx tx;
-        try {
-            tx = Tx.valueOf(vtx.getTx());
-        } catch (Exception e) {
-            throw new VerificationException("Failed to extract the transaction.", e);
-        }
+        final TxHeader provenHeader = state.getTxId() <= txId ? dualProof.targetTxHeader : dualProof.sourceTxHeader;
+        final Tx tx = verifiedTxFrom(vtx.getTx(), txId, provenHeader);
 
         final ImmuState newState = new ImmuState(state.getDatabase(), targetId, targetAlh,
                 vtx.getSignature().getSignature().toByteArray());
@@ -1859,6 +1855,26 @@ public class ImmuClient {
         stateHolder.setState(newState);
 
         return tx;
+    }
+
+    static Tx verifiedTxFrom(ImmudbProto.Tx stx, long txId, TxHeader provenHeader) throws VerificationException {
+        try {
+            if (!stx.hasHeader() || stx.getHeader().getNentries() != stx.getEntriesCount()) {
+                throw new VerificationException("Data is corrupted (entry count mismatch).");
+            }
+
+            final Tx tx = Tx.valueOf(stx);
+
+            if (tx.getHeader().getId() != txId || !Arrays.equals(tx.getHeader().alh(), provenHeader.alh())) {
+                throw new VerificationException("Data is corrupted (transaction does not match the proven header).");
+            }
+
+            return tx;
+        } catch (VerificationException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new VerificationException("Failed to extract the transaction.", e);
+        }
     }
 
     /**
